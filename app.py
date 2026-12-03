@@ -53,6 +53,11 @@ def initialize_session_state():
         "chat_pending":          False,  # True while waiting for AI reply
         "confirm_remove":        False,  # True when remove confirmation is shown
         "_copy_text":            "",     # Text staged for clipboard copy
+        # ── Token tracking ──
+        "tokens_prompt":         0,
+        "tokens_completion":     0,
+        "tokens_total":          0,
+        "tokens_calls":          0,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -64,7 +69,20 @@ initialize_session_state()
 # CONSTANTS
 # ─────────────────────────────────────────────────────────────────────────────
 CHAT_SEED = [
-    {"role": "ai", "content": "How can I help you today?", "time": ""},
+    {
+        "role": "ai",
+        "content": (
+            "👋 Welcome to EduEase AI — your personal learning assistant!\n\n"
+            "I'm here to help you understand your study material at your own pace. "
+            "You can:\n"
+            "• Ask me to explain anything on this page\n"
+            "• Request simpler or more detailed explanations\n"
+            "• Ask follow-up questions on any concept\n"
+            "• Request real-world examples or analogies\n\n"
+            "What would you like to understand today?"
+        ),
+        "time": "",
+    },
 ]
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -936,6 +954,43 @@ def render_sidebar():
 
         st.markdown('<hr style="border:none;border-top:1px solid #1a2d3f;margin:4px 14px 8px;">', unsafe_allow_html=True)
 
+        # ── Token usage panel ──
+        t_prompt     = st.session_state.get("tokens_prompt",     0)
+        t_completion = st.session_state.get("tokens_completion", 0)
+        t_total      = st.session_state.get("tokens_total",      0)
+        t_calls      = st.session_state.get("tokens_calls",      0)
+
+        st.markdown(f"""
+        <div style="padding:0 8px 14px;">
+            <div style="font-size:10px;font-weight:600;color:#475569;text-transform:uppercase;
+                        letter-spacing:0.8px;padding:0 6px 8px;">Token Usage — This Session</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;
+                        padding:9px 14px;border-radius:8px;margin-bottom:4px;background:#1e293b;">
+                <span style="font-size:12px;color:#94a3b8;">⬆️&nbsp;Prompt</span>
+                <span style="font-size:13px;font-weight:600;color:#e2e8f0;">{t_prompt:,}</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;
+                        padding:9px 14px;border-radius:8px;margin-bottom:4px;background:#1e293b;">
+                <span style="font-size:12px;color:#94a3b8;">⬇️&nbsp;Completion</span>
+                <span style="font-size:13px;font-weight:600;color:#e2e8f0;">{t_completion:,}</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;
+                        padding:9px 14px;border-radius:8px;margin-bottom:4px;background:#0f172a;
+                        border:1px solid #2563eb;">
+                <span style="font-size:12px;color:#94a3b8;">🔢&nbsp;Total</span>
+                <span style="font-size:13px;font-weight:700;color:#38bdf8;">{t_total:,}</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;
+                        padding:9px 14px;border-radius:8px;background:#1e293b;">
+                <span style="font-size:12px;color:#94a3b8;">📡&nbsp;API Calls</span>
+                <span style="font-size:13px;font-weight:600;color:#e2e8f0;">{t_calls}</span>
+            </div>
+            <p style="font-size:10px;color:#334155;margin:8px 6px 0;line-height:1.5;">
+                Resets on "+ New Session"
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
 # ─────────────────────────────────────────────────────────────────────────────
 # RESULT PANEL
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1159,6 +1214,12 @@ def render_landing():
             if text:
                 with st.spinner("Granite is simplifying your content..."):
                     result = granite.simplify_content(text, level=st.session_state.get("level", "Beginner"))
+                # ── Accumulate token usage ──
+                _u = result.pop("_usage", {})
+                st.session_state["tokens_prompt"]     += _u.get("prompt_tokens",     0)
+                st.session_state["tokens_completion"]  += _u.get("completion_tokens", 0)
+                st.session_state["tokens_total"]       += _u.get("total_tokens",      0)
+                st.session_state["tokens_calls"]       += 1
                 st.session_state["simplification_result"] = result
                 st.rerun()
             else:
@@ -1194,16 +1255,11 @@ def render_workspace():
             <span style="font-size:15px;font-weight:600;color:#1f2328;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{short_name}</span>
             {svg(ICO_CHEVRON_D, 13, "#9ca3af")}
         </div>
-        <div style="display:flex;align-items:center;gap:14px;flex-shrink:0;">
+        <div style="display:flex;align-items:center;flex-shrink:0;">
             <span style="background:{_lbg};color:{_lfg};font-size:12px;font-weight:600;
                          padding:4px 12px;border-radius:20px;letter-spacing:0.3px;white-space:nowrap;">
                 Level: {_ws_level}
             </span>
-            {svg(ICO_BELL, 18, "#6b7280")}
-            <div style="width:32px;height:32px;border-radius:50%;background:#2563eb;
-                        display:flex;align-items:center;justify-content:center;
-                        color:#fff;font-size:13px;font-weight:700;flex-shrink:0;">S</div>
-            {svg(ICO_DOTS, 16, "#9ca3af")}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1362,11 +1418,16 @@ def render_workspace():
                 st.session_state.get("pdf_page", 1),
             )
             _now = datetime.datetime.now().strftime("%I:%M %p")
-            _reply = granite.chat(
+            _reply, _u = granite.chat(
                 messages=st.session_state["chat_history"],
                 pdf_context=_page_text,
                 level=st.session_state.get("level", "Beginner"),
             )
+            # ── Accumulate token usage ──
+            st.session_state["tokens_prompt"]     += _u.get("prompt_tokens",     0)
+            st.session_state["tokens_completion"]  += _u.get("completion_tokens", 0)
+            st.session_state["tokens_total"]       += _u.get("total_tokens",      0)
+            st.session_state["tokens_calls"]       += 1
             st.session_state["chat_history"].append({"role": "ai", "content": _reply, "time": _now})
             st.rerun()
 
@@ -1452,7 +1513,7 @@ def render_workspace():
         st.markdown('</div>', unsafe_allow_html=True)
     with tb4:
         st.markdown('<div class="page-nav">', unsafe_allow_html=True)
-        if st.button("‹", key="prev_pg"):
+        if st.button("<", key="prev_pg"):
             if current_pg > 1:
                 st.session_state["pdf_page"] -= 1
                 st.rerun()
@@ -1465,7 +1526,7 @@ def render_workspace():
         )
     with tb6:
         st.markdown('<div class="page-nav">', unsafe_allow_html=True)
-        if st.button("›", key="next_pg"):
+        if st.button(">", key="next_pg"):
             if current_pg < total_pages:
                 st.session_state["pdf_page"] += 1
                 st.rerun()

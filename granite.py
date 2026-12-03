@@ -151,8 +151,11 @@ def simplify_content(text: str, level: str = "Beginner") -> dict:
             messages   = messages,
             params     = {"temperature": 0.3},
         )
-        raw = _extract_content(response)
-        return _parse_simplification(raw)
+        raw   = _extract_content(response)
+        usage = _extract_usage(response)
+        result = _parse_simplification(raw)
+        result["_usage"] = usage          # attach token counts to result dict
+        return result
 
     except Exception as exc:
         return {"error": f"Granite API error: {exc}"}
@@ -207,10 +210,12 @@ def chat(
             messages = api_messages,
             params   = {"temperature": 0.5},
         )
-        return _extract_content(response)
+        text  = _extract_content(response)
+        usage = _extract_usage(response)
+        return text, usage
 
     except Exception as exc:
-        return f"⚠️ Granite API error: {exc}"
+        return f"⚠️ Granite API error: {exc}", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -219,12 +224,24 @@ def chat(
 def _extract_content(response) -> str:
     """Pull the assistant text out of an ibm-watsonx-ai chat response."""
     try:
-        # Standard SDK response shape
         return response["choices"][0]["message"]["content"].strip()
     except (KeyError, IndexError, TypeError):
         pass
-    # Fallback: stringify
     return str(response)
+
+
+def _extract_usage(response) -> dict:
+    """Extract token usage from an ibm-watsonx-ai chat response.
+    Returns {"prompt_tokens": int, "completion_tokens": int, "total_tokens": int}.
+    """
+    try:
+        u = response.get("usage", {})
+        prompt     = int(u.get("prompt_tokens",     u.get("input_tokens",  0)))
+        completion = int(u.get("completion_tokens", u.get("output_tokens", 0)))
+        total      = int(u.get("total_tokens", prompt + completion))
+        return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": total}
+    except Exception:
+        return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
 def _parse_simplification(raw: str) -> dict:
