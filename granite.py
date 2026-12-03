@@ -165,7 +165,7 @@ def chat(
     messages: List[Dict[str, str]],
     pdf_context: str = "",
     level: str = "Beginner",
-) -> str:
+) -> tuple:
     """
     Multi-turn chat with the Granite model.
 
@@ -178,10 +178,12 @@ def chat(
 
     Returns
     -------
-    str — the assistant's reply, or an error string starting with "⚠️".
+    (str, dict) — the assistant's reply and a token usage dict.
+                  On error, reply starts with "⚠️" and usage counts are zero.
     """
+    _empty_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     if not is_configured():
-        return "⚠️ IBM watsonx credentials are not configured. Please check your .env file."
+        return "⚠️ IBM watsonx credentials are not configured. Please check your .env file.", _empty_usage
 
     level_instruction = LEVEL_INSTRUCTIONS.get(level, LEVEL_INSTRUCTIONS["Beginner"])
 
