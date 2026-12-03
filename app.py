@@ -38,6 +38,7 @@ st.set_page_config(
 def initialize_session_state():
     defaults = {
         "mode":                  "pdf",
+        "level":                 "Beginner",  # learner proficiency level
         "uploaded_file":         None,
         "pdf_pages":             [],
         "pdf_page":              1,   # current PDF page number (int)
@@ -790,15 +791,60 @@ def render_sidebar():
             unsafe_allow_html=True,
         )
 
-        # New Session button
+        # New Session button + Level selector side by side
         st.markdown('<div style="padding:0 14px 10px;">', unsafe_allow_html=True)
-        st.markdown('<div class="new-session-btn">', unsafe_allow_html=True)
-        if st.button("+ New Session", key="new_session"):
-            keys_to_clear = list(st.session_state.keys())
-            for k in keys_to_clear:
-                del st.session_state[k]
-            st.rerun()
-        st.markdown('</div></div>', unsafe_allow_html=True)
+        btn_col, lvl_col = st.columns([1.1, 1])
+        with btn_col:
+            st.markdown('<div class="new-session-btn">', unsafe_allow_html=True)
+            if st.button("+ New Session", key="new_session"):
+                keys_to_clear = list(st.session_state.keys())
+                for k in keys_to_clear:
+                    del st.session_state[k]
+                st.rerun()
+            st.markdown('</div>', unsafe_allow_html=True)
+        with lvl_col:
+            st.markdown("""
+            <style>
+            /* Style the selectbox inside sidebar to match dark theme */
+            section[data-testid="stSidebar"] .stSelectbox label {
+                font-size: 10px !important;
+                font-weight: 600 !important;
+                color: #64748b !important;
+                text-transform: uppercase !important;
+                letter-spacing: 0.7px !important;
+                margin-bottom: 2px !important;
+            }
+            section[data-testid="stSidebar"] .stSelectbox > div > div {
+                background-color: #1e293b !important;
+                border: 1px solid #334155 !important;
+                border-radius: 8px !important;
+                color: #ffffff !important;
+                font-size: 13px !important;
+                font-weight: 500 !important;
+                min-height: 36px !important;
+            }
+            section[data-testid="stSidebar"] .stSelectbox > div > div:hover {
+                border-color: #2563eb !important;
+            }
+            section[data-testid="stSidebar"] .stSelectbox svg {
+                fill: #94a3b8 !important;
+            }
+            </style>
+            """, unsafe_allow_html=True)
+            selected_level = st.selectbox(
+                "Level",
+                options=["Beginner", "Intermediate", "Advanced"],
+                index=["Beginner", "Intermediate", "Advanced"].index(
+                    st.session_state.get("level", "Beginner")
+                ),
+                key="level_selectbox",
+                label_visibility="visible",
+            )
+            if selected_level != st.session_state.get("level"):
+                st.session_state["level"] = selected_level
+                st.session_state["simplification_result"] = None
+                st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
 
         
 
@@ -1021,6 +1067,18 @@ def render_result_panel(result: dict):
 def render_landing():
     st.markdown('<div class="landing-wrap" style="padding:15px 48px 32px;">', unsafe_allow_html=True)
 
+    # Level badge — top right of landing page
+    _landing_level = st.session_state.get("level", "Beginner")
+    _level_colors  = {"Beginner": ("#dcfce7", "#15803d"), "Intermediate": ("#fef9c3", "#b45309"), "Advanced": ("#dbeafe", "#1d4ed8")}
+    _lbg, _lfg     = _level_colors.get(_landing_level, ("#f3f4f6", "#374151"))
+    st.markdown(
+        f'<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">'
+        f'<span style="background:{_lbg};color:{_lfg};font-size:12px;font-weight:600;'
+        f'padding:4px 12px;border-radius:20px;letter-spacing:0.3px;">'
+        f'Level: {_landing_level}</span></div>',
+        unsafe_allow_html=True,
+    )
+
     # Hero
     st.markdown("""
     <div style="margin-bottom:24px;">
@@ -1100,7 +1158,7 @@ def render_landing():
             text = st.session_state.get("pasted_text", "").strip()
             if text:
                 with st.spinner("Granite is simplifying your content..."):
-                    result = granite.simplify_content(text)
+                    result = granite.simplify_content(text, level=st.session_state.get("level", "Beginner"))
                 st.session_state["simplification_result"] = result
                 st.rerun()
             else:
@@ -1126,6 +1184,9 @@ def render_workspace():
     short_doc   = doc_name[:28] + "…" if len(doc_name) > 28 else doc_name
 
     # Top bar
+    _ws_level      = st.session_state.get("level", "Beginner")
+    _level_colors  = {"Beginner": ("#dcfce7", "#15803d"), "Intermediate": ("#fef9c3", "#b45309"), "Advanced": ("#dbeafe", "#1d4ed8")}
+    _lbg, _lfg     = _level_colors.get(_ws_level, ("#f3f4f6", "#374151"))
     st.markdown(f"""
     <div class="workspace-topbar" style="display:flex;align-items:center;justify-content:space-between;
                 padding:14px 28px;border-bottom:1px solid #e2e8f0;background:#ffffff;position:sticky;top:0;z-index:50;">
@@ -1134,6 +1195,10 @@ def render_workspace():
             {svg(ICO_CHEVRON_D, 13, "#9ca3af")}
         </div>
         <div style="display:flex;align-items:center;gap:14px;flex-shrink:0;">
+            <span style="background:{_lbg};color:{_lfg};font-size:12px;font-weight:600;
+                         padding:4px 12px;border-radius:20px;letter-spacing:0.3px;white-space:nowrap;">
+                Level: {_ws_level}
+            </span>
             {svg(ICO_BELL, 18, "#6b7280")}
             <div style="width:32px;height:32px;border-radius:50%;background:#2563eb;
                         display:flex;align-items:center;justify-content:center;
@@ -1300,6 +1365,7 @@ def render_workspace():
             _reply = granite.chat(
                 messages=st.session_state["chat_history"],
                 pdf_context=_page_text,
+                level=st.session_state.get("level", "Beginner"),
             )
             st.session_state["chat_history"].append({"role": "ai", "content": _reply, "time": _now})
             st.rerun()
